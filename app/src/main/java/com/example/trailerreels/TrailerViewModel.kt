@@ -1,6 +1,7 @@
 package com.example.trailerreels
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,9 +12,9 @@ import java.util.Locale
 
 class TrailerViewModel : ViewModel() {
     val trailers = mutableStateListOf<MovieTrailerItem>()
+    val allYoutubeKeys = mutableStateMapOf<Int, List<String>>()
     val isLoading = mutableStateOf(false)
     val errorMessage = mutableStateOf<String?>(null)
-    val activeYoutubeKey = mutableStateOf<String?>(null)
 
     private var currentPage = 1
 
@@ -45,20 +46,28 @@ class TrailerViewModel : ViewModel() {
                         } catch (e: Exception) {
                             emptyList()
                         }
-                        val trailer = videos.firstOrNull {
-                            it.site.equals("YouTube", true) && it.type.equals("Trailer", true)
-                        } ?: videos.firstOrNull { it.site.equals("YouTube", true) }
 
-                        trailer?.let {
-                            MovieTrailerItem(
-                                id = movie.id,
-                                title = movie.title,
-                                year = movie.release_date?.take(4) ?: "",
-                                rating = String.format(Locale.US, "%.1f", movie.vote_average),
-                                backdropUrl = "https://image.tmdb.org/t/p/w1280${movie.backdrop_path}",
-                                youtubeKey = it.key
+                        val ytVideos = videos
+                            .filter { it.site.equals("YouTube", true) }
+                            .sortedWith(
+                                compareByDescending<VideoDto> { it.type.equals("Trailer", true) }
+                                    .thenByDescending { it.official }
+                                    .thenByDescending { it.type.equals("Teaser", true) }
                             )
-                        }
+
+                        if (ytVideos.isEmpty()) return@async null
+
+                        val keys = ytVideos.map { it.key }.distinct()
+                        allYoutubeKeys[movie.id] = keys
+
+                        MovieTrailerItem(
+                            id = movie.id,
+                            title = movie.title,
+                            year = movie.release_date?.take(4) ?: "",
+                            rating = String.format(Locale.US, "%.1f", movie.vote_average),
+                            backdropUrl = "https://image.tmdb.org/t/p/w1280${movie.backdrop_path}",
+                            youtubeKey = keys.first()
+                        )
                     }
                 }.awaitAll().filterNotNull()
 
