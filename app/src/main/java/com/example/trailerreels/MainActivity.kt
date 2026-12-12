@@ -1,6 +1,9 @@
 package com.example.trailerreels
 
 import android.os.Bundle
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -37,11 +40,13 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 TrailerReelsApp()
@@ -139,7 +144,7 @@ fun ReelsFeed(
             }
     ) { page ->
         val movie = trailers[page]
-        val isCurrentPage = pagerState.settledPage == page
+        val isCurrentPage = pagerState.currentPage == page && !pagerState.isScrollInProgress
         val candidateKeys = allYoutubeKeys[movie.id] ?: listOf(movie.youtubeKey)
 
         ReelSlide(
@@ -175,15 +180,34 @@ fun ReelSlide(
     var keyIndex by remember(movie.id) { mutableIntStateOf(0) }
     var playerRef by remember(movie.id) { mutableStateOf<YouTubePlayer?>(null) }
 
+    LaunchedEffect(isActive, keyIndex, isVideoPlaying) {
+        if (isActive && !isVideoPlaying) {
+            delay(7000)
+            if (!isVideoPlaying) {
+                if (keyIndex + 1 < candidateKeys.size) {
+                    keyIndex++
+                } else {
+                    onSkipNext()
+                }
+            }
+        }
+    }
+
     LaunchedEffect(togglePlayTrigger) {
         if (togglePlayTrigger > 0 && isActive) {
-            val player = playerRef ?: return@LaunchedEffect
-            if (isPaused) {
-                player.play()
-                isPaused = false
+            val player = playerRef
+            if (player != null && isVideoPlaying) {
+                if (isPaused) {
+                    player.play()
+                    isPaused = false
+                } else {
+                    player.pause()
+                    isPaused = true
+                }
+            } else if (keyIndex + 1 < candidateKeys.size) {
+                keyIndex++
             } else {
-                player.pause()
-                isPaused = true
+                onSkipNext()
             }
         }
     }
@@ -303,6 +327,22 @@ fun ReelSlide(
     }
 }
 
+private fun enforceFullSizeWebView(view: ViewGroup) {
+    for (i in 0 until view.childCount) {
+        val child = view.getChildAt(i)
+        child.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        if (child is WebView) {
+            child.settings.mediaPlaybackRequiresUserGesture = false
+            child.settings.domStorageEnabled = true
+        } else if (child is ViewGroup) {
+            enforceFullSizeWebView(child)
+        }
+    }
+}
+
 @Composable
 fun AutoPlayYoutubeLayer(
     videoId: String,
@@ -327,6 +367,11 @@ fun AutoPlayYoutubeLayer(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 YouTubePlayerView(context).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    enforceFullSizeWebView(this)
                     currentView = this
                     enableAutomaticInitialization = false
                     lifecycleOwner.lifecycle.addObserver(this)
@@ -337,7 +382,7 @@ fun AutoPlayYoutubeLayer(
                         .rel(0)
                         .ivLoadPolicy(3)
                         .ccLoadPolicy(0)
-                        .origin("https://www.youtube.com")
+                        .origin("https://trailerreels.app")
                         .build()
 
                     initialize(object : AbstractYouTubePlayerListener() {
@@ -373,6 +418,9 @@ fun AutoPlayYoutubeLayer(
                         }
                     }, options)
                 }
+            },
+            update = { view ->
+                enforceFullSizeWebView(view)
             }
         )
     }
