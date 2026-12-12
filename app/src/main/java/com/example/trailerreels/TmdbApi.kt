@@ -56,7 +56,7 @@ interface TmdbService {
 }
 
 object TmdbClient {
-    const val API_KEY = "YOUR_TMDB_API_KEY"
+    const val API_KEY = "de7fb6c14c1937ef259bce1c7d9505b1"
 
     val service: TmdbService by lazy {
         Retrofit.Builder()
