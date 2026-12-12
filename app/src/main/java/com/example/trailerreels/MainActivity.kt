@@ -1,9 +1,11 @@
 package com.example.trailerreels
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -180,9 +182,17 @@ fun ReelSlide(
     var keyIndex by remember(movie.id) { mutableIntStateOf(0) }
     var playerRef by remember(movie.id) { mutableStateOf<YouTubePlayer?>(null) }
 
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            isVideoPlaying = false
+            isPaused = false
+            playerRef = null
+        }
+    }
+
     LaunchedEffect(isActive, keyIndex, isVideoPlaying) {
         if (isActive && !isVideoPlaying) {
-            delay(7000)
+            delay(6500)
             if (!isVideoPlaying) {
                 if (keyIndex + 1 < candidateKeys.size) {
                     keyIndex++
@@ -327,18 +337,26 @@ fun ReelSlide(
     }
 }
 
-private fun enforceFullSizeWebView(view: ViewGroup) {
+@SuppressLint("SetJavaScriptEnabled")
+private fun configureInnerWebView(view: ViewGroup) {
     for (i in 0 until view.childCount) {
         val child = view.getChildAt(i)
-        child.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        if (view is FrameLayout && child.layoutParams !is FrameLayout.LayoutParams) {
+            child.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
         if (child is WebView) {
-            child.settings.mediaPlaybackRequiresUserGesture = false
-            child.settings.domStorageEnabled = true
+            child.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                userAgentString =
+                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            }
         } else if (child is ViewGroup) {
-            enforceFullSizeWebView(child)
+            configureInnerWebView(child)
         }
     }
 }
@@ -367,14 +385,10 @@ fun AutoPlayYoutubeLayer(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 YouTubePlayerView(context).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    enforceFullSizeWebView(this)
                     currentView = this
                     enableAutomaticInitialization = false
                     lifecycleOwner.lifecycle.addObserver(this)
+                    configureInnerWebView(this)
 
                     val options = IFramePlayerOptions.Builder()
                         .controls(0)
@@ -382,7 +396,7 @@ fun AutoPlayYoutubeLayer(
                         .rel(0)
                         .ivLoadPolicy(3)
                         .ccLoadPolicy(0)
-                        .origin("https://trailerreels.app")
+                        .origin("https://www.youtube.com")
                         .build()
 
                     initialize(object : AbstractYouTubePlayerListener() {
@@ -417,10 +431,9 @@ fun AutoPlayYoutubeLayer(
                             onVideoError()
                         }
                     }, options)
+
+                    configureInnerWebView(this)
                 }
-            },
-            update = { view ->
-                enforceFullSizeWebView(view)
             }
         )
     }
